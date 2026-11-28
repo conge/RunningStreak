@@ -18,7 +18,7 @@ from pathlib import Path
 from PIL import Image, ImageOps
 
 REPO = Path(__file__).resolve().parent
-DEFAULT_PHOTOS = Path("/Users/qli/Library/CloudStorage/OneDrive-Personal/Pictures/Camera Roll")
+DEFAULT_PHOTOS = Path("/Users/qingyang.li/Library/CloudStorage/OneDrive-Personal/Pictures/Camera Roll")
 DEST = REPO / "ReturnPoints"
 SKIP_FILE = DEST / ".skipped"
 
