@@ -40,9 +40,13 @@ begins again at 1 the day running resumes.
      the same number.
    - `date` — `YYYYMMDD`, `startTime` — `hh:mm am/pm` (lower case, zero padded),
      `runningTime(min)` — minutes, `Distance(mile)` — two decimals.
-   - The last three columns are not in any export and must be typed in:
-     `Shoes` from what I wore, `temperature(C)` and `weather` from the hourly
-     weather record of the hour I started.
+   - `Shoes` is recorded manually. `temperature(C)` and `weather` come from
+     the hourly weather record for the run's start time when available.
+   - Use `Sunny`, `Cloudy`, `Rainy`, `Snowy`, `Foggy`, `Hazy`, `Icy`, or
+     `Windy` for weather. Normalize `Clear`/`Fair` to `Sunny`, `Rain` to
+     `Rainy`, `Snow` to `Snowy`, `Fog` to `Foggy`, smoke/smog terms to `Hazy`,
+     and detailed cloudy labels to `Cloudy`. `Indoor` is retained as a
+     historical indoor-run marker.
 4. Keep the file UTF-8 **with BOM** and LF line endings, otherwise the diff
    rewrites every line.
 
