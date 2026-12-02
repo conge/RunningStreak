@@ -47,8 +47,27 @@ begins again at 1 the day running resumes.
      `Rainy`, `Snow` to `Snowy`, `Fog` to `Foggy`, smoke/smog terms to `Hazy`,
      and detailed cloudy labels to `Cloudy`. `Indoor` is retained as a
      historical indoor-run marker.
+   - The CSV also has `record_id`, `source`, and `source_id` columns. Do not
+     edit these for existing rows. When adding a manual row, leave all three
+     blank; the next `sync_runs.py` run assigns a stable manual ID.
 4. Keep the file UTF-8 **with BOM** and LF line endings, otherwise the diff
    rewrites every line.
+
+#### Initializing activity IDs
+
+Run the migration in preview mode first, then apply it after reviewing the
+matches:
+
+```sh
+python3 migrate_run_ids.py --dry-run
+python3 migrate_run_ids.py --apply
+```
+
+Rows uniquely matched by start time, distance, and duration get a
+`running_page` source and the activity's `run_id` as `source_id`. Unmatched or
+ambiguous historical rows are retained as `legacy`; this only means their
+original source could not be verified and does not imply the run was not
+recorded.
 
 #### Catching up on several days at once
 

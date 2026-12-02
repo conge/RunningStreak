@@ -19,6 +19,7 @@ import ssl
 import sys
 import urllib.parse
 import urllib.request
+import uuid
 from datetime import datetime
 from pathlib import Path
 
@@ -26,8 +27,11 @@ REPO = Path(__file__).resolve().parent
 DEFAULT_ACTIVITIES = REPO.parent / "running_page" / "src" / "static" / "activities.json"
 LOCAL_SNAPSHOT = REPO / "activities.json"
 
-HEADERS = ["streak#", "date", "startTime", "runningTime(min)", "Distance(mile)",
-           "Shoes", "temperature(C)", "weather"]
+HEADERS = [
+    "streak#", "date", "startTime", "runningTime(min)", "Distance(mile)",
+    "Shoes", "temperature(C)", "weather", "record_id", "source", "source_id",
+]
+METADATA_FIELDS = ["record_id", "source", "source_id"]
 
 MILES_PER_METER = 0.000621371
 
@@ -115,6 +119,46 @@ def write_csv(path: Path, header, rows):
         w.writerows(rows)
 
 
+def assign_manual_record_ids(header, rows) -> int:
+    if header != HEADERS:
+        sys.exit(
+            "CSV metadata is not initialized. Run "
+            "`python3 migrate_run_ids.py --apply` first."
+        )
+
+    indexes = {name: header.index(name) for name in METADATA_FIELDS}
+    assigned = 0
+    seen_ids = set()
+    seen_source_ids = set()
+    for row_number, row in enumerate(rows, start=2):
+        if len(row) != len(header):
+            sys.exit(f"invalid column count on CSV row {row_number}")
+        values = {name: row[index].strip() for name, index in indexes.items()}
+        if not any(values.values()):
+            row[indexes["record_id"]] = f"manual:{uuid.uuid4()}"
+            row[indexes["source"]] = "manual"
+            assigned += 1
+        elif not values["record_id"] or values["source"] not in {
+            "running_page", "manual", "legacy"
+        }:
+            sys.exit(f"incomplete or invalid metadata on CSV row {row_number}")
+        elif values["source"] == "running_page" and not values["source_id"]:
+            sys.exit(f"running_page row lacks source_id on CSV row {row_number}")
+        elif values["source"] != "running_page" and values["source_id"]:
+            sys.exit(f"non-running_page row has source_id on CSV row {row_number}")
+
+        record_id = row[indexes["record_id"]]
+        if record_id in seen_ids:
+            sys.exit(f"duplicate record_id on CSV row {row_number}: {record_id}")
+        seen_ids.add(record_id)
+        source_id = row[indexes["source_id"]]
+        if source_id:
+            if source_id in seen_source_ids:
+                sys.exit(f"duplicate source_id on CSV row {row_number}: {source_id}")
+            seen_source_ids.add(source_id)
+    return assigned
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--activities", type=Path, default=DEFAULT_ACTIVITIES)
@@ -131,6 +175,10 @@ def main():
     if not args.csv.exists():
         sys.exit(f"CSV not found: {args.csv}")
     header, existing = read_csv(args.csv)
+    manual_ids_assigned = assign_manual_record_ids(header, existing)
+    if manual_ids_assigned:
+        print(f"{manual_ids_assigned} manual row(s) need record IDs")
+
     dated = [r for r in existing if len(r) > 1 and r[1].isdigit()]
     latest_date = max(r[1] for r in dated)
     max_streak = max(int(r[0]) for r in dated)
@@ -140,9 +188,20 @@ def main():
     for a in activities:
         day = a["start_date_local"][:10]
         if day.replace("-", "") > latest_date:
+            if not str(a.get("run_id", "")).strip():
+                sys.exit(f"activity is missing run_id: {a.get('start_date_local')}")
             pending.append((day, a))
     if not pending:
-        print("Already up to date.")
+        if args.dry_run:
+            if manual_ids_assigned:
+                print("dry run, manual IDs not written")
+            else:
+                print("Already up to date.")
+        elif manual_ids_assigned:
+            write_csv(args.csv, header, existing)
+            print(f"wrote {args.csv.name} with manual record IDs")
+        else:
+            print("Already up to date.")
         return
     pending.sort(key=lambda x: (x[0], x[1]["start_date_local"]))
 
@@ -167,6 +226,9 @@ def main():
             "",  # Shoes: filled in by hand
             temp,
             cond,
+            f"running_page:{a['run_id']}",
+            "running_page",
+            str(a["run_id"]),
         ])
 
     print(f"adding {len(new_rows)} runs over {len(days)} days "
