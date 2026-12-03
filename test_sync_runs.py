@@ -1,6 +1,40 @@
 import unittest
+from pathlib import Path
 
-from sync_runs import HEADERS, assign_manual_record_ids
+from sync_runs import (
+    HEADERS,
+    assign_manual_record_ids,
+    build_activity_row,
+    build_sync_plan,
+    insert_new_rows,
+)
+
+
+def record(streak, day, start, duration, distance, source="running_page", source_id="id"):
+    return [
+        str(streak), day, start, str(duration), str(distance), "SL2", "08",
+        "Cloudy", f"{source}:{source_id}", source,
+        source_id if source == "running_page" else "",
+    ]
+
+
+def activity(source_id, started_at, duration="0:20:00", distance=1609.34):
+    return {
+        "run_id": source_id,
+        "start_date_local": started_at,
+        "moving_time": duration,
+        "distance": distance,
+    }
+
+
+def plan_for(activities, rows, known_source_ids=None):
+    return build_sync_plan(
+        activities,
+        Path("/tmp/runningRecords2026.csv"),
+        HEADERS,
+        rows,
+        known_source_ids or {},
+    )
 
 
 class AssignManualRecordIdsTests(unittest.TestCase):
@@ -20,6 +54,149 @@ class AssignManualRecordIdsTests(unittest.TestCase):
 
         with self.assertRaises(SystemExit):
             assign_manual_record_ids(HEADERS, [row])
+
+
+class BuildSyncPlanTests(unittest.TestCase):
+    def test_source_id_already_in_another_csv_is_not_added(self):
+        existing = record(40, "20260101", "10:00 am", "20", "1.00",
+                          "legacy", "old")
+        original = existing.copy()
+        source_path = Path("/tmp/runningRecords2025.csv")
+        plan = plan_for(
+            [activity("known", "2026-01-01 10:00:20")],
+            [existing],
+            {"known": (source_path, existing)},
+        )
+
+        self.assertEqual(plan.additions, [])
+        self.assertEqual(plan.already_present, 1)
+        self.assertEqual(existing, original)
+
+    def test_existing_source_id_reports_changes_without_overwriting(self):
+        existing = record(40, "20260101", "10:00 am", "20", "1.00",
+                          source_id="known")
+        original = existing.copy()
+        source_path = Path("/tmp/runningRecords2026.csv").resolve()
+        plan = plan_for(
+            [activity("known", "2026-01-01 10:00:20", "0:25:00", 1800)],
+            [existing],
+            {"known": (source_path, existing)},
+        )
+
+        self.assertEqual(plan.additions, [])
+        self.assertEqual(plan.changed_upstream, [
+            ("known", ["runningTime(min)", "Distance(mile)"])
+        ])
+        self.assertEqual(existing, original)
+
+    def test_new_run_on_existing_day_reuses_streak(self):
+        existing = record(40, "20260101", "10:00 am", "20", "1.00")
+        plan = plan_for(
+            [activity("second", "2026-01-01 11:00:20")],
+            [existing],
+        )
+
+        self.assertEqual(
+            [(day, streak) for _, day, streak in plan.additions],
+            [("20260101", 40)],
+        )
+
+    def test_new_consecutive_day_increments_streak(self):
+        existing = record(40, "20260101", "10:00 am", "20", "1.00")
+        plan = plan_for(
+            [activity("next", "2026-01-02 10:00:20")],
+            [existing],
+        )
+
+        self.assertEqual(plan.additions[0][2], 41)
+
+    def test_new_day_after_gap_starts_a_new_streak(self):
+        existing = record(40, "20260101", "10:00 am", "20", "1.00")
+        plan = plan_for(
+            [activity("after-gap", "2026-01-03 10:00:20")],
+            [existing],
+        )
+
+        self.assertEqual(plan.additions[0][2], 1)
+
+    def test_historical_missing_day_is_reported_not_added(self):
+        existing = [
+            record(40, "20260101", "10:00 am", "20", "1.00"),
+            record(42, "20260103", "10:00 am", "20", "1.00"),
+        ]
+        plan = plan_for(
+            [activity("historical", "2026-01-02 10:00:20")],
+            existing,
+        )
+
+        self.assertEqual(plan.additions, [])
+        self.assertEqual(plan.missing_historical_days, ["20260102"])
+
+    def test_similar_manual_row_is_reported_without_auto_merge(self):
+        existing = [
+            record(40, "20260101", "07:44 am", "48", "3.36", "legacy", "old"),
+            record(41, "20260102", "10:00 am", "20", "1.00"),
+        ]
+        plan = plan_for(
+            [activity("possible-duplicate", "2026-01-01 07:44:27",
+                      "0:48:09", 3800.3)],
+            existing,
+        )
+
+        self.assertEqual(plan.additions, [])
+        self.assertEqual(plan.likely_duplicates, [("possible-duplicate", [2])])
+
+    def test_cross_midnight_manual_duplicate_is_reported(self):
+        existing = [
+            record(40, "20260101", "12:20 am", "20", "1.00", "manual", "old"),
+            record(41, "20260102", "10:00 am", "20", "1.00"),
+        ]
+        plan = plan_for(
+            [activity("after-midnight", "2026-01-02 00:20:30")],
+            existing,
+        )
+
+        self.assertEqual(plan.additions, [])
+        self.assertEqual(plan.likely_duplicates, [("after-midnight", [2])])
+
+    def test_unrepresentable_zero_distance_activity_is_skipped(self):
+        existing = record(40, "20260101", "10:00 am", "20", "1.00")
+        plan = plan_for(
+            [activity("tiny", "2026-01-02 10:00:20", distance=1.2)],
+            [existing],
+        )
+
+        self.assertEqual(plan.additions, [])
+        self.assertEqual(
+            plan.invalid_activities,
+            [("tiny", "distance rounds to 0.00 miles")],
+        )
+
+    def test_new_row_is_inserted_in_date_time_order(self):
+        late = record(40, "20260101", "11:00 pm", "20", "1.00")
+        earlier_day = record(39, "20251231", "09:00 am", "20", "1.00")
+        inserted = record(40, "20260101", "10:00 pm", "20", "1.00")
+
+        merged = insert_new_rows([late, earlier_day], [inserted])
+
+        self.assertEqual([row[2] for row in merged], [
+            "11:00 pm", "10:00 pm", "09:00 am",
+        ])
+
+    def test_new_activity_row_has_stable_upstream_identity(self):
+        row = build_activity_row(
+            activity("run-1", "2026-01-02 10:00:20"),
+            "20260102",
+            41,
+            {("20260102", 10): ("08", "Cloudy")},
+        )
+
+        self.assertEqual(row[:8], [
+            41, "20260102", "10:00 am", "20", "1.00", "", "08", "Cloudy",
+        ])
+        self.assertEqual(row[8:], [
+            "running_page:run-1", "running_page", "run-1",
+        ])
 
 
 if __name__ == "__main__":

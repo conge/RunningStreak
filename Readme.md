@@ -69,7 +69,7 @@ ambiguous historical rows are retained as `legacy`; this only means their
 original source could not be verified and does not imply the run was not
 recorded.
 
-#### Catching up on several days at once
+#### Syncing and reconciling activities
 
 Date, start time, duration and distance can be pulled from the
 [running_page](https://github.com/conge/running_page) activities feed, and
@@ -80,9 +80,19 @@ python3 sync_runs.py --dry-run     # preview
 python3 sync_runs.py               # append + refresh activities.json
 ```
 
-It only appends runs newer than the last date in the CSV, continues the
-streak numbering from the CSV itself (the upstream `streak` field numbers
-differently) and leaves `Shoes` empty. Fill those in afterwards — either by
+Sync checks `source_id` across all running record CSVs, so an activity already
+recorded in any year/file is not added again. It also checks for likely matches
+among `manual`/`legacy` rows and skips them for review rather than merging
+automatically. Existing rows are never overwritten; upstream changes to their
+start time, duration, or distance are reported by the preview. Activities
+whose distance rounds to `0.00` miles are reported and skipped.
+
+An unrecorded activity on a date already present reuses that day's `streak#`.
+New days after the latest record continue the streak only when consecutive;
+after a date gap the counter starts at 1. A historical activity before the
+latest date is skipped if its date has no CSV row, because its streak cannot be
+inferred safely. Add that record manually after deciding the correct date and
+streak. New rows leave `Shoes` empty; fill those in afterwards — either by
 hand, or in bulk when the habit has been steady:
 
 ```sh
