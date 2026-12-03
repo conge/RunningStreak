@@ -1,7 +1,8 @@
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import Mock, patch
+from unittest.mock import MagicMock, Mock, patch
+from urllib.parse import parse_qs, urlsplit
 
 from sync_runs import (
     HEADERS,
@@ -9,6 +10,7 @@ from sync_runs import (
     assign_manual_record_ids,
     build_activity_row,
     build_sync_plan,
+    fetch_weather,
     insert_new_rows,
 )
 
@@ -26,6 +28,23 @@ class SslContextTests(unittest.TestCase):
         context.load_verify_locations.assert_called_once_with(
             cafile="/ca-bundle.pem"
         )
+
+
+class FetchWeatherTests(unittest.TestCase):
+    def test_formats_compact_dates_for_open_meteo(self):
+        response = MagicMock()
+        response.__enter__.return_value = response
+        response.read.return_value = (
+            b'{"hourly":{"time":["2026-12-02T23:00"],'
+            b'"temperature_2m":[7.2],"weather_code":[3]}}'
+        )
+        with patch("sync_runs.urllib.request.urlopen", return_value=response) as urlopen:
+            weather = fetch_weather("20261202", "20261202")
+
+        query = parse_qs(urlsplit(urlopen.call_args.args[0]).query)
+        self.assertEqual(query["start_date"], ["2026-12-02"])
+        self.assertEqual(query["end_date"], ["2026-12-02"])
+        self.assertEqual(weather, {("20261202", 23): ("07", "Cloudy")})
 
 
 def record(streak, day, start, duration, distance, source="running_page", source_id="id"):

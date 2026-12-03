@@ -87,10 +87,11 @@ def _ssl_context() -> ssl.SSLContext:
 
 
 def fetch_weather(start_day: str, end_day: str) -> dict:
-    """{(YYYY-MM-DD, hour): (temperature, condition)} from Open-Meteo archive."""
+    """Fetch weather for YYYYMMDD dates: {(YYYYMMDD, hour): (temp, condition)}."""
     query = urllib.parse.urlencode({
         "latitude": WEATHER_LAT, "longitude": WEATHER_LON,
-        "start_date": start_day, "end_date": end_day,
+        "start_date": datetime.strptime(start_day, "%Y%m%d").strftime("%Y-%m-%d"),
+        "end_date": datetime.strptime(end_day, "%Y%m%d").strftime("%Y-%m-%d"),
         "hourly": "temperature_2m,weather_code",
         "temperature_unit": "celsius", "timezone": WEATHER_TZ,
     })
@@ -104,7 +105,9 @@ def fetch_weather(start_day: str, end_day: str) -> dict:
         if temp is None:
             continue
         day, hour = stamp.split("T")
-        out[(day, int(hour[:2]))] = (fmt_temp(temp), WMO_MAP.get(code, "Cloudy"))
+        out[(day.replace("-", ""), int(hour[:2]))] = (
+            fmt_temp(temp), WMO_MAP.get(code, "Cloudy")
+        )
     return out
 
 
