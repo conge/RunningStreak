@@ -1,13 +1,31 @@
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
 
 from sync_runs import (
     HEADERS,
+    _ssl_context,
     assign_manual_record_ids,
     build_activity_row,
     build_sync_plan,
     insert_new_rows,
 )
+
+
+class SslContextTests(unittest.TestCase):
+    def test_adds_certifi_roots_to_default_context(self):
+        context = Mock()
+        certifi = SimpleNamespace(where=lambda: "/ca-bundle.pem")
+        with (
+            patch("sync_runs.ssl.create_default_context", return_value=context),
+            patch.dict("sys.modules", {"certifi": certifi}),
+        ):
+            self.assertIs(_ssl_context(), context)
+
+        context.load_verify_locations.assert_called_once_with(
+            cafile="/ca-bundle.pem"
+        )
 
 
 def record(streak, day, start, duration, distance, source="running_page", source_id="id"):

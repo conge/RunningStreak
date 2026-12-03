@@ -77,11 +77,13 @@ def fmt_temp(t: float) -> str:
 
 def _ssl_context() -> ssl.SSLContext:
     """macOS framework Python ships without usable root certs; use certifi."""
+    context = ssl.create_default_context()
     try:
         import certifi
-        return ssl.create_default_context(cafile=certifi.where())
     except ImportError:
-        return ssl.create_default_context()
+        return context
+    context.load_verify_locations(cafile=certifi.where())
+    return context
 
 
 def fetch_weather(start_day: str, end_day: str) -> dict:
