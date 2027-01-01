@@ -1,5 +1,6 @@
 import unittest
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest.mock import MagicMock, Mock, patch
 from urllib.parse import parse_qs, urlsplit
@@ -72,6 +73,34 @@ def plan_for(activities, rows, known_source_ids=None):
         rows,
         known_source_ids or {},
     )
+
+
+class BuildSyncPlanTests(unittest.TestCase):
+    def test_empty_year_continues_streak_from_latest_prior_record(self):
+        with TemporaryDirectory() as directory:
+            repo = Path(directory)
+            prior = repo / "runningRecords2026.csv"
+            prior.write_text(
+                ",".join(HEADERS) + "\n"
+                "2598,20261231,08:10 pm,20,2.00,SL2,04,Cloudy,"
+                "running_page:old,running_page,old\n",
+                encoding="utf-8",
+            )
+            target = repo / "runningRecords2027.csv"
+            target.write_text(",".join(HEADERS) + "\n", encoding="utf-8")
+
+            with patch("sync_runs.REPO", repo):
+                plan = build_sync_plan(
+                    [activity("new", "2027-01-01 08:00:00")],
+                    target,
+                    HEADERS,
+                    [],
+                    {},
+                )
+
+            self.assertEqual(plan.latest_date, "20261231")
+            self.assertEqual(plan.latest_streak, 2598)
+            self.assertEqual(plan.additions[0][2], 2599)
 
 
 class AssignManualRecordIdsTests(unittest.TestCase):

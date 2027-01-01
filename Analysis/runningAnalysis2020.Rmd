@@ -89,9 +89,17 @@ df23 <- read.csv("../runningRecords2023.csv", check.names = F)
 df24 <- read.csv("../runningRecords2024.csv", check.names = F)
 df25 <- read.csv("../runningRecords2025.csv", check.names = F)
 df26 <- read.csv("../runningRecords2026.csv", check.names = F)
+df27 <- read.csv("../runningRecords2027.csv", check.names = F,
+                  colClasses = "character")
+df27$`streak#` <- as.integer(df27$`streak#`)
+df27$date <- as.integer(df27$date)
+df27$`runningTime(min)` <- as.numeric(df27$`runningTime(min)`)
+df27$`Distance(mile)` <- as.numeric(df27$`Distance(mile)`)
+df27$`temperature(C)` <- as.integer(df27$`temperature(C)`)
+df27$source_id <- as.numeric(df27$source_id)
 
 df <- dplyr::bind_rows(list(df16,df17,df18_1,df18_2,df19_1,df19_2,
-                            df20,df21,df22,df23,df24,df25,df26))
+                            df20,df21,df22,df23,df24,df25,df26,df27))
 df$Shoes[df$Shoes=="Barefeet"] <- "Barefoot"
 df$date <- as.Date(as.character(df$date), "%Y%m%d")
 df$week = as.integer(format(df$date, "%W")) + 1  # Week starts at 1

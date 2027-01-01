@@ -350,15 +350,42 @@ def build_sync_plan(
         except ValueError as exc:
             raise ValueError(f"invalid date or streak in CSV row {row_number}") from exc
         rows_by_date[day.strftime("%Y%m%d")].append(streak)
-    if not rows_by_date:
-        raise ValueError(f"CSV has no dated records: {csv_path.name}")
 
-    existing_dates = sorted(rows_by_date)
-    latest_date = existing_dates[-1]
-    latest_streaks = set(rows_by_date[latest_date])
-    if len(latest_streaks) != 1:
-        raise ValueError(f"inconsistent streak values on {latest_date}")
-    latest_streak = next(iter(latest_streaks))
+    if rows_by_date:
+        existing_dates = sorted(rows_by_date)
+        latest_date = existing_dates[-1]
+        latest_streaks = set(rows_by_date[latest_date])
+        if len(latest_streaks) != 1:
+            raise ValueError(f"inconsistent streak values on {latest_date}")
+        latest_streak = next(iter(latest_streaks))
+    else:
+        prior_records = []
+        for path in REPO.glob("runningRecords*.csv"):
+            if path.resolve() == csv_path.resolve():
+                continue
+            prior_header, prior_rows = read_csv(path)
+            prior_date_index = prior_header.index("date")
+            prior_streak_index = prior_header.index("streak#")
+            for row in prior_rows:
+                prior_records.append((
+                    row[prior_date_index],
+                    int(row[prior_streak_index]),
+                ))
+
+        if is_reload or not prior_records:
+            latest_date = f"{target_year - 1}1231"
+            latest_streak = 0
+        else:
+            prior_dates = sorted({day for day, _ in prior_records})
+            latest_date = prior_dates[-1]
+            prior_streaks = {
+                streak for day, streak in prior_records if day == latest_date
+            }
+            if len(prior_streaks) != 1:
+                raise ValueError(f"inconsistent streak values on {latest_date}")
+            latest_streak = next(iter(prior_streaks))
+        existing_dates = [latest_date]
+
     for day, streaks in rows_by_date.items():
         if len(set(streaks)) != 1:
             raise ValueError(f"inconsistent streak values on {day}")
